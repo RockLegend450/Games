@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neon Arcade Platform</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+
+<style>
+:root{
+--bg:#04060c;
+--panel:#0e1424;
+--accent:#00e5ff;
+--text:#e8f3ff;
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+
+body{
+font-family:Inter,system-ui;
+background:#04060c;
+color:var(--text);
+overflow-x:hidden;
+}
+
+#webgl{
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+z-index:-2;
+}
+
+header{
+position:sticky;
+top:0;
+display:flex;
+justify-content:space-between;
+align-items:center;
+padding:14px 22px;
+background:rgba(6,10,18,.85);
+backdrop-filter:blur(10px);
+border-bottom:1px solid rgba(0,229,255,.2);
+z-index:5;
+}
+
+.logo{
+font-family:Orbitron;
+letter-spacing:2px;
+font-size:22px;
+color:var(--accent);
+}
+
+.search{
+background:#0f1626;
+border:none;
+padding:9px 12px;
+border-radius:6px;
+color:white;
+width:260px;
+}
+
+.layout{display:flex}
+
+.sidebar{
+width:240px;
+background:#050812;
+min-height:100vh;
+padding:20px;
+border-right:1px solid rgba(0,229,255,.15);
+}
+
+.sidebar h3{
+font-family:Orbitron;
+margin:14px 0 8px;
+color:var(--accent);
+}
+
+.sidebar button{
+width:100%;
+padding:8px;
+margin:6px 0;
+background:#0f1626;
+color:white;
+border:none;
+border-radius:6px;
+cursor:pointer;
+}
+
+.sidebar button:hover{background:var(--accent);color:#001}
+
+.content{flex:1;padding:25px}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(auto-fill,minmax(180px,1fr));
+gap:16px;
+}
+
+.card{
+background:var(--panel);
+border-radius:10px;
+overflow:hidden;
+position:relative;
+cursor:pointer;
+border:1px solid rgba(0,229,255,.15);
+transition:.25s;
+}
+
+.card:hover{
+transform:translateY(-6px) scale(1.03);
+box-shadow:0 0 18px rgba(0,229,255,.45);
+}
+
+.card img{
+width:100%;
+height:120px;
+object-fit:cover;
+}
+
+.card video{
+position:absolute;
+top:0;
+left:0;
+width:100%;
+height:120px;
+object-fit:cover;
+opacity:0;
+transition:.2s;
+}
+
+.card:hover video{
+opacity:1;
+}
+
+.card-title{padding:10px;font-size:14px}
+
+.details{
+background:var(--panel);
+padding:18px;
+border-radius:10px;
+border:1px solid rgba(0,229,255,.15);
+margin-bottom:20px;
+}
+
+.screens{display:flex;gap:10px;margin-top:10px;overflow:auto}
+.screens img{height:90px;border-radius:6px}
+
+.tags span{
+background:#0f1626;
+padding:4px 8px;
+border-radius:6px;
+margin-right:6px;
+font-size:12px;
+}
+
+.reviews textarea{
+width:100%;
+height:60px;
+background:#0f1626;
+border:none;
+color:white;
+padding:6px;
+margin-top:10px;
+}
+
+.player{
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:black;
+display:none;
+flex-direction:column;
+z-index:10;
+}
+
+.player iframe{flex:1;border:none}
+
+.player-bar{
+background:#0f1626;
+padding:10px;
+display:flex;
+justify-content:space-between;
+}
+
+button.primary{
+background:var(--accent);
+border:none;
+padding:8px 12px;
+border-radius:6px;
+color:#000;
+cursor:pointer;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="webgl"></div>
+
+<header>
+<div class="logo">NEON ARCADE</div>
+<input id="search" class="search" placeholder="Search games">
+</header>
+
+<div class="layout">
+
+<div class="sidebar">
+<h3>Library</h3>
+<button onclick="loadAll()">All Games</button>
+<button onclick="showTrending()">Trending</button>
+<button onclick="showRecommended()">Recommended</button>
+</div>
+
+<div class="content">
+<div id="details"></div>
+<div class="grid" id="games"></div>
+</div>
+
+</div>
+
+<div class="player" id="player">
+<div class="player-bar">
+<div id="playerTitle"></div>
+<div>
+<button class="primary" onclick="fullscreen()">Fullscreen</button>
+<button onclick="closeGame()">Close</button>
+</div>
+</div>
+<iframe id="gameFrame"></iframe>
+</div>
+
+<script>
+
+const CDN="https://raw.githubusercontent.com/swarmintelli/Unblocked-Games-CDN/main/games.json";
+
+let games=[];
+let visible=0;
+const page=40;
+
+let plays=JSON.parse(localStorage.getItem("plays")||"{}");
+let ratings=JSON.parse(localStorage.getItem("ratings")||"{}");
+let reviews=JSON.parse(localStorage.getItem("reviews")||"{}");
+
+const grid=document.getElementById("games");
+const details=document.getElementById("details");
+
+async function loadGames(){
+let res=await fetch(CDN);
+let data=await res.json();
+games=data;
+loadMore();
+}
+
+function loadMore(){
+let slice=games.slice(visible,visible+page);
+visible+=page;
+render(slice,true);
+}
+
+function render(list,append=false){
+
+if(!append) grid.innerHTML="";
+
+list.forEach(g=>{
+
+let card=document.createElement("div");
+card.className="card";
+
+card.innerHTML=`
+<img loading="lazy" src="${g.game_image_icon}">
+${g.trailer?`<video src="${g.trailer}" loop></video>`:""}
+<div class="card-title">${g.name}</div>`;
+
+card.onmouseenter=()=>{
+let v=card.querySelector("video");
+if(v){v.muted=false;v.play();}
+}
+
+card.onmouseleave=()=>{
+let v=card.querySelector("video");
+if(v){v.pause();}
+}
+
+card.onclick=()=>showDetails(g);
+
+grid.appendChild(card);
+
+});
+
+}
+
+
+function showDetails(g){
+
+let tags=(g.tags||[]).map(t=>`<span>${t}</span>`).join("");
+let screens=(g.screenshots||[]).map(s=>`<img src="${s}">`).join("");
+
+let r=(reviews[g.name]||[]).map(x=>`<div>${x}</div>`).join("");
+
+
+details.innerHTML=`
+<div class="details">
+<h2>${g.name}</h2>
+<div class="tags">${tags}</div>
+<div class="screens">${screens}</div>
+
+<div class="reviews">
+<h3>Reviews</h3>
+${r}
+<textarea id="rev"></textarea>
+<button onclick="addReview('${g.name}')">Submit</button>
+</div>
+
+<br>
+<button class="primary" onclick="openGameByName('${g.name}')">Play Game</button>
+</div>
+`;
+
+}
+
+function addReview(name){
+let txt=document.getElementById("rev").value;
+if(!reviews[name])reviews[name]=[];
+reviews[name].push(txt);
+localStorage.setItem("reviews",JSON.stringify(reviews));
+}
+
+
+function openGameByName(name){
+let g=games.find(x=>x.name===name);
+openGame(g);
+}
+
+function openGame(g){
+plays[g.name]=(plays[g.name]||0)+1;
+localStorage.setItem("plays",JSON.stringify(plays));
+player.style.display="flex";
+playerTitle.innerText=g.name;
+gameFrame.src=g.iframe;
+}
+
+function closeGame(){player.style.display="none";gameFrame.src=""}
+function fullscreen(){gameFrame.requestFullscreen()}
+
+
+function showTrending(){
+let sorted=[...games].sort((a,b)=>(plays[b.name]||0)-(plays[a.name]||0));
+visible=0;
+render(sorted.slice(0,page));
+}
+
+function showRecommended(){
+
+let rec=[...games].sort((a,b)=>{
+let pa=plays[a.name]||0;
+let pb=plays[b.name]||0;
+let ra=ratings[a.name]||0;
+let rb=ratings[b.name]||0;
+return (pb+rb)-(pa+ra);
+});
+
+visible=0;
+render(rec.slice(0,page));
+}
+
+
+search.oninput=()=>{
+let q=search.value.toLowerCase();
+visible=0;
+render(games.filter(g=>g.name.toLowerCase().includes(q)).slice(0,page));
+}
+
+
+window.addEventListener("scroll",()=>{
+if(window.innerHeight+window.scrollY>=document.body.offsetHeight-200){
+loadMore();
+}
+});
+
+
+
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,1000);
+const renderer=new THREE.WebGLRenderer({alpha:true});
+renderer.setSize(innerWidth,innerHeight);
+document.getElementById("webgl").appendChild(renderer.domElement);
+
+const geometry=new THREE.PlaneGeometry(200,200,50,50);
+const material=new THREE.MeshBasicMaterial({color:0x00e5ff,wireframe:true});
+const plane=new THREE.Mesh(geometry,material);
+plane.rotation.x=-Math.PI/2;
+scene.add(plane);
+
+camera.position.z=20;
+
+function animate(){
+requestAnimationFrame(animate);
+plane.rotation.z+=0.0005;
+renderer.render(scene,camera);
+}
+
+animate();
+
+
+
+if("serviceWorker" in navigator){
+
+const sw=`
+self.addEventListener('install',e=>self.skipWaiting());
+self.addEventListener('fetch',e=>{});
+`;
+
+const blob=new Blob([sw],{type:'text/javascript'});
+const url=URL.createObjectURL(blob);
+navigator.serviceWorker.register(url);
+
+}
+
+
+loadGames();
+
+</script>
+
+</body>
+</html>
+
+<!-- Browser Directory Page -->
+<div id="browserPage" style="display:none;padding:40px;">
+  <h1 style="font-size:28px;margin-bottom:20px">Browsers</h1>
+  <p style="opacity:.7;margin-bottom:30px">Quick access to popular web browsers and search platforms.</p>
+
+  <div class="browser-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px;">
+
+    <a class="browser-card" href="https://duckduckgo.com" target="_blank">
+      <h3>DuckDuckGo</h3>
+      <p>Private search engine focused on user privacy.</p>
+    </a>
+
+    <a class="browser-card" href="https://www.google.com" target="_blank">
+      <h3>Google</h3>
+      <p>Popular global search engine and web platform.</p>
+    </a>
+
+    <a class="browser-card" href="https://www.bing.com" target="_blank">
+      <h3>Bing</h3>
+      <p>Search engine by Microsoft with AI powered results.</p>
+    </a>
+
+    <a class="browser-card" href="https://search.brave.com" target="_blank">
+      <h3>Brave Search</h3>
+      <p>Independent search engine focused on privacy.</p>
+    </a>
+
+  </div>
+</div>
+
+<style>
+.browser-card{
+background:rgba(20,20,30,.85);
+padding:20px;
+border-radius:12px;
+text-decoration:none;
+color:white;
+border:1px solid rgba(0,255,255,.15);
+transition:.25s;
+}
+
+.browser-card:hover{
+transform:translateY(-4px) scale(1.02);
+box-shadow:0 0 18px rgba(0,255,255,.5);
+border:1px solid rgba(0,255,255,.6);
+}
+</style>
+
+<script>
+function openBrowserPage(){
+ document.getElementById('browserPage').style.display='block';
+ if(document.getElementById('gamePage')) document.getElementById('gamePage').style.display='none';
+ if(document.getElementById('homePage')) document.getElementById('homePage').style.display='none';
+}
+</script>
+
